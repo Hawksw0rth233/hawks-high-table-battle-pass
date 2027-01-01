@@ -146,6 +146,22 @@ public sealed class SidePass(
                 "hawks_wildey_big",
                 "hawks_rm277_card",
                 "hawks_rm277_big",
+                "hawks_dd_card",
+                "hawks_dd_big",
+                "hawks_qbu_card",
+                "hawks_qbu_big",
+                "hawks_m14_card",
+                "hawks_m14_big",
+                "hawks_hb_card",
+                "hawks_hb_big",
+                "hawks_upper_card",
+                "hawks_upper_big",
+                "hawks_lower_card",
+                "hawks_lower_big",
+                "hawks_blood_card",
+                "hawks_blood_big",
+                "hawks_coins_card",
+                "hawks_coins_big",
             }
         )
             images.AddRoute("/files/battle-pass/" + asset, Path.Combine(folder, asset + ".png"));

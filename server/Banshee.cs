@@ -200,6 +200,16 @@ public sealed class Banshee(
         var suffix = key == "lower" ? "_container" : "";
         props.Prefab = props.Prefab! with { Path = $"{prefix}{key}{suffix}.bundle" };
         props.Slots = (templates.Items[donor].Properties!.Slots ?? [])
+            .Select(s =>
+                key == "guard" && s.Name == "mod_tactical"
+                    ? templates
+                        .Items["5d123102d7ad1a004e475fe5"]
+                        .Properties!.Slots!.Single(t => t.Name == "mod_tactical_000") with
+                    {
+                        Name = "mod_tactical",
+                    }
+                    : s
+            )
             .Where(s => key != "lower" || s.Name != "mod_tactical_000")
             .Select(s =>
                 s with

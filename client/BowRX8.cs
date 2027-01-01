@@ -371,31 +371,40 @@ internal static partial class CompoundBow
         protected override MethodBase GetTargetMethod() =>
             AccessTools.Method(typeof(MenuPlayerPoser), "ChangeWeapon");
 
-        [PatchPostfix]
-        static void Postfix(MenuPlayerPoser __instance, TransformLinks __2)
+        // ChangeWeapon's sixth argument controls the menu's random action pool.
+        // Pass the selection through this call only, including on pooled previews.
+        [PatchPrefix]
+        static void Prefix(TransformLinks __2, ref bool __5, out Transform __state)
         {
-            var old = __instance.GetComponent<BowMenuArms>();
-            if (old)
-                old.enabled = false;
+            __state = null;
             if (!__2)
                 return;
-            Transform selected = null;
             foreach (var node in __2.GetComponentsInChildren<Transform>(true))
             {
                 if (node.name != "ht_compound_LOD0" && node.name != "ht_compound_LOD1")
                     continue;
-                if (!selected)
-                    selected = node;
+                if (!__state)
+                    __state = node;
                 if (node.gameObject.activeInHierarchy)
                 {
-                    selected = node;
+                    __state = node;
                     break;
                 }
             }
-            if (!selected)
+            if (__state)
+                __5 = false;
+        }
+
+        [PatchPostfix]
+        static void Postfix(MenuPlayerPoser __instance, Transform __state)
+        {
+            var old = __instance.GetComponent<BowMenuArms>();
+            if (old)
+                old.enabled = false;
+            if (!__state)
                 return;
             var driver = old ? old : __instance.gameObject.AddComponent<BowMenuArms>();
-            driver.Set(__instance, selected);
+            driver.Set(__instance, __state);
         }
     }
 }

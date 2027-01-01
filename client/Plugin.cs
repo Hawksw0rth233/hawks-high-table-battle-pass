@@ -16,12 +16,16 @@ using UnityEngine.UI;
 namespace Hawks.HighTableBattlePass;
 
 [BepInDependency("com.fika.core", BepInDependency.DependencyFlags.SoftDependency)]
-[BepInPlugin("team.aminus.high-table-battle-pass", "Hawks's Battlepass : The High Table", "0.2.0")]
+[BepInDependency(
+    "com.sptushonka.seasonbackport.client",
+    BepInDependency.DependencyFlags.SoftDependency
+)]
+[BepInPlugin("team.aminus.high-table-battle-pass", "Hawks's Battlepass : The High Table", "0.3.0")]
 public sealed class Plugin : BepInEx.Unity.IL2CPP.BasePlugin
 {
     const string Extra = PassPage.High;
-    static string pairedId;
-    static bool selected;
+    static string selectedId;
+    internal static bool Backport { get; private set; }
     static BepInEx.Logging.ManualLogSource logger;
     static Switcher current;
     static Texture2D art;
@@ -68,6 +72,140 @@ public sealed class Plugin : BepInEx.Unity.IL2CPP.BasePlugin
         new PassPage.Card().Enable();
         new GoldReceipt().Enable();
         new StilettoInspect().Enable();
+        Backport = BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.ContainsKey(
+            "com.sptushonka.seasonbackport.client"
+        );
+        try
+        {
+            HighTableHub.Enable(Backport);
+        }
+        catch (Exception ex)
+        {
+            Log.LogError("HighTableHub unavailable: " + ex);
+        }
+        if (Backport)
+        {
+            try
+            {
+                new SelectionCard().Enable();
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning("SeasonBackport card styling unavailable: " + ex);
+            }
+        }
+    }
+
+    // SeasonBackport keeps a separate item per pass ID. Style only that instance,
+    // leaving the shared prefab and other passes intact.
+    sealed class SelectionCard : ModulePatch
+    {
+        static FieldInfo root;
+        static PropertyInfo id;
+        static Sprite title,
+            cover;
+        static bool warned;
+
+        protected override MethodBase GetTargetMethod()
+        {
+            var assembly = AppDomain
+                .CurrentDomain.GetAssemblies()
+                .Single(a => a.GetName().Name == "SPTushonka.SeasonBackport.Client");
+            var item = assembly.GetType("EFT.UI.Seasons.BattlePassListItem", true);
+            var data = assembly.GetType("EFT.UI.Seasons.BattlePassListCardData", true);
+            root = AccessTools.Field(item, "_root") ?? throw new MissingFieldException("_root");
+            id = AccessTools.Property(data, "Id") ?? throw new MissingMemberException("Id");
+            return AccessTools.DeclaredMethod(item, "Show", new[] { data })
+                ?? throw new MissingMethodException("Show");
+        }
+
+        [PatchPostfix]
+        static void Style(object __instance, object __0)
+        {
+            try
+            {
+                if (__0 == null || id.GetValue(__0) as string != Extra)
+                    return;
+                var card = (GameObject)root.GetValue(__instance);
+                if (!card)
+                    return;
+                var layers = card.transform.Find("BPItemListButton/ArtContainer");
+                if (!layers)
+                    return;
+                var label = layers.Find("SeasonNameImage")?.GetComponent<Image>();
+                if (!label)
+                    return;
+                var main = layers.Find("BattlePassMainImage")?.GetComponent<Image>();
+                var locked = layers.Find("BattlePassMainImage/LockedArt")?.GetComponent<Image>();
+                if (
+                    title
+                    && cover
+                    && label.sprite == title
+                    && main
+                    && main.sprite == cover
+                    && (!locked || locked.sprite == cover)
+                )
+                    return;
+                var menuLogo = LoadArt();
+                if (!GoldTheme.Metal)
+                    GoldTheme.Build(menuLogo);
+                if (!title)
+                {
+                    var logo = ReadArt("HighTable_1380x460.png", true);
+                    title = Sprite.Create(
+                        logo,
+                        new Rect(0, 0, logo.width, logo.height),
+                        new Vector2(.5f, .5f),
+                        100,
+                        0,
+                        SpriteMeshType.FullRect
+                    );
+                    title.name = "HighTableSelectionTitle";
+                }
+                foreach (var image in layers.GetComponentsInChildren<Image>(true))
+                {
+                    switch (image.name)
+                    {
+                        case "InnerGlow":
+                        case "Borders":
+                        case "HoverFrame":
+                        case "CornerBottomRight":
+                        case "CornerBottomLeft":
+                        case "CornerTopRight":
+                        case "CornerTopLeft":
+                            image.material = GoldTheme.Metal;
+                            break;
+                    }
+                }
+                label.type = Image.Type.Simple;
+                label.preserveAspect = true;
+                label.sprite = title;
+                if (!main)
+                    return;
+                if (!cover)
+                {
+                    var texture = ReadArt("HighTableCover.png", true);
+                    cover = Sprite.Create(
+                        texture,
+                        new Rect(0, 0, texture.width, texture.height),
+                        new Vector2(.5f, .5f),
+                        100,
+                        0,
+                        SpriteMeshType.FullRect
+                    );
+                    cover.name = "HighTableSelectionCover";
+                }
+                main.sprite = cover;
+                if (locked)
+                    locked.sprite = cover;
+            }
+            catch (Exception ex)
+            {
+                if (!warned)
+                    logger.LogWarning("High Table selection card: " + ex);
+                warned = true;
+            }
+        }
     }
 
     static BattlePass Find(BattlePassController controller, string id)
@@ -92,14 +230,8 @@ public sealed class Plugin : BepInEx.Unity.IL2CPP.BasePlugin
         {
             PassPage.Reset();
             CoinPayment.Prepare();
-            if (
-                pairedId != null
-                && __1?._battlePasses?.Count == 2
-                && (__0?.Id.ToString() == pairedId || __0?.Id.ToString() == Extra)
-                && Find(__1, pairedId) != null
-                && Find(__1, Extra) != null
-            )
-                __0 = Find(__1, selected ? Extra : pairedId) ?? __0;
+            if (!Backport && selectedId != null && Find(__1, Extra) != null)
+                __0 = Find(__1, selectedId) ?? __0;
             if (__0?.Id.ToString() == Extra && !GoldTheme.Metal)
             {
                 try
@@ -152,53 +284,63 @@ public sealed class Plugin : BepInEx.Unity.IL2CPP.BasePlugin
             var controller = profile?.BattlePass;
             var list = controller?._battlePasses;
             var extra = Find(controller, Extra);
-            // SeasonBackport owns selection and loads only the selected pass.
-            BattlePass original = null;
-            if (
-                extra != null
-                && list.Count == 2
-                && !BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins.ContainsKey(
-                    "com.sptushonka.seasonbackport.client"
-                )
-            )
-                original = list[0].Id.ToString() == Extra ? list[1] : list[0];
-
-            var id = original?.Id.ToString();
-            if (id != pairedId || current?.Widget != widget)
-                selected = false;
-            pairedId = id;
-            if (extra == null || (original == null && list.Count != 1))
+            if (extra == null || (Backport && list.Count != 1))
             {
-                selected = false;
+                selectedId = null;
                 if (current?.Widget == widget)
                     current.Hide();
                 return;
             }
+            if (Backport)
+                selectedId = null;
+            else if (Find(controller, selectedId) == null)
+            {
+                selectedId = Extra;
+                for (int i = 0; i < list.Count; i++)
+                    if (list[i].Id.ToString() != Extra)
+                    {
+                        selectedId = list[i].Id.ToString();
+                        break;
+                    }
+            }
             LoadArt();
             if (current?.Widget != widget)
                 current = new Switcher(widget);
-            current.Show(original, extra);
+            current.Show(controller);
         }
         catch (Exception ex)
         {
-            selected = false;
+            selectedId = null;
             logger.LogError(ex);
         }
+    }
+
+    internal static bool WantsHigh(BattlePassController controller)
+    {
+        var list = controller?._battlePasses;
+        if (list == null || list.Count == 0)
+            return false;
+        var pass = Backport ? list[0] : Find(controller, selectedId) ?? list[0];
+        return pass?.Id.ToString() == Extra;
     }
 
     static Texture2D LoadArt()
     {
         if (art)
             return art;
-        var file = Path.Combine(
-            Path.GetDirectoryName(typeof(Plugin).Assembly.Location),
-            "HighTable_336x112.png"
-        );
-        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        return art = ReadArt("HighTable_336x112.png", false);
+    }
+
+    static Texture2D ReadArt(string filename, bool mipmaps)
+    {
+        var file = Path.Combine(Path.GetDirectoryName(typeof(Plugin).Assembly.Location), filename);
+        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, mipmaps);
         if (!ImageConversion.LoadImage(texture, File.ReadAllBytes(file), false))
             throw new IOException(file);
         texture.wrapMode = TextureWrapMode.Clamp;
-        return art = texture;
+        if (mipmaps)
+            texture.filterMode = FilterMode.Trilinear;
+        return texture;
     }
 
     internal static RectTransform Box(
@@ -227,8 +369,8 @@ public sealed class Plugin : BepInEx.Unity.IL2CPP.BasePlugin
         readonly GameObject left,
             right,
             logo;
-        BattlePass normal,
-            high;
+        BattlePassController controller;
+        readonly TextMeshProUGUI position;
         readonly CanvasGroup nativeLogo;
         readonly GoldTheme theme;
         bool hidden;
@@ -261,6 +403,8 @@ public sealed class Plugin : BepInEx.Unity.IL2CPP.BasePlugin
             GoldGlow.Set(logo, true);
             left = Arrow(0, -21);
             right = Arrow(1, 21);
+            position = Text(Box(Widget.transform, "PassPosition", 1, -24, 0, 46, 24), "", 13);
+            position.gameObject.SetActive(false);
         }
 
         static void Slice(RectTransform parent, float x, float y, float w, float h)
@@ -304,31 +448,45 @@ public sealed class Plugin : BepInEx.Unity.IL2CPP.BasePlugin
                 line.raycastTarget = false;
                 line.color = new Color(.78f, .81f, .76f, 1);
             }
-            button.onClick.AddListener((UnityEngine.Events.UnityAction)(Action)Toggle);
+            button.onClick.AddListener(
+                (UnityEngine.Events.UnityAction)(Action)(() => Cycle(anchor == 0 ? -1 : 1))
+            );
             return box.gameObject;
         }
 
-        void Toggle()
+        static int NextIndex(int index, int direction, int count) =>
+            (index + direction + count) % count;
+
+        void Cycle(int direction)
         {
-            selected = !selected;
-            Render();
+            var list = controller?._battlePasses;
+            if (Backport || list == null || list.Count < 2)
+                return;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].Id.ToString() == selectedId)
+                {
+                    selectedId = list[NextIndex(i, direction, list.Count)].Id.ToString();
+                    Render();
+                    return;
+                }
         }
 
-        public void Show(BattlePass a, BattlePass b)
+        public void Show(BattlePassController source)
         {
-            normal = a;
-            high = b;
-            left.SetActive(a != null);
-            right.SetActive(a != null);
+            controller = source;
+            bool arrows = !Backport && controller._battlePasses.Count > 1;
+            left.SetActive(arrows);
+            right.SetActive(arrows);
             Render();
         }
 
         public void Hide()
         {
+            position.gameObject.SetActive(false);
             left.SetActive(false);
             right.SetActive(false);
             SetLogo(false);
-            normal = high = null;
+            controller = null;
         }
 
         void SetLogo(bool active)
@@ -347,8 +505,20 @@ public sealed class Plugin : BepInEx.Unity.IL2CPP.BasePlugin
 
         void Render()
         {
-            bool showHigh = normal == null || selected;
-            var pages = (showHigh ? high : normal)._pages;
+            var pass = Find(controller, Backport ? Extra : selectedId);
+            if (pass == null)
+                return;
+            bool showHigh = pass.Id.ToString() == Extra;
+            var list = controller._battlePasses;
+            position.gameObject.SetActive(!Backport && list.Count > 2);
+            if (position.gameObject.activeSelf)
+                for (int i = 0; i < list.Count; i++)
+                    if (list[i].Id.ToString() == selectedId)
+                    {
+                        position.text = $"{i + 1}/{list.Count}";
+                        break;
+                    }
+            var pages = pass._pages;
             int count = 0,
                 done = 0;
             for (int i = 0; i < pages.Count; i++)

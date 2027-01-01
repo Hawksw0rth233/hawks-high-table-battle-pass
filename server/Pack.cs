@@ -495,7 +495,7 @@ public sealed partial class JohnWick(
         {
             var p = templates.Items[key].Properties!;
             p.Slots = p.Slots!.Select(s =>
-                    Shared.ContainsKey(s.Name!)
+                    s.Name is not null && Shared.TryGetValue(s.Name, out var extra)
                         ? s with
                         {
                             Properties = s.Properties! with
@@ -504,10 +504,7 @@ public sealed partial class JohnWick(
                                     .Properties.Filters!.Select(f =>
                                         f with
                                         {
-                                            Filter =
-                                            [
-                                                .. f.Filter!.Concat(Shared[s.Name!]).Distinct(),
-                                            ],
+                                            Filter = [.. f.Filter!.Concat(extra).Distinct()],
                                         }
                                     )
                                     .ToList(),
@@ -542,6 +539,19 @@ public sealed partial class JohnWick(
             "高桌执行官硬币",
             "执行官币",
             "铸有执行官徽记的深色金属硬币，代表持有者受高桌委派的身份。"
+        );
+        RegisterCoin(
+            "blood_oath",
+            "5bc9bdb8d4351e003562b8a1",
+            2987450,
+            1,
+            0.16,
+            "Blood Oath Marker",
+            "Marker",
+            "An ornate medallion bearing a gilded skull. A thumbprint in blood seals a debt that must be honored when the holder calls it in.",
+            "血契徽章",
+            "血契",
+            "一枚饰有镀金骷髅的精雕徽章。以鲜血按下指印的人，须在持有人提出要求时履行承诺。"
         );
         RegisterValuables();
         RegisterStiletto();
@@ -613,7 +623,7 @@ public sealed partial class JohnWick(
         props.StackMaxSize = stack;
         props.StackObjectsCount = 1;
         props.Weight = weight;
-        props.CanSellOnRagfair = true;
+        props.CanSellOnRagfair = key == "continental";
     }
 
     internal static void RegisterPistolMastery(GlobalTable table)
@@ -904,13 +914,22 @@ public sealed partial class JohnWick(
                                                 )
                                                 .Distinct(),
                                         ],
-                                        _ when !competition =>
+                                        _ when !competition
+                                                && s.Name is not null
+                                                && Shared.TryGetValue(s.Name, out var extra) =>
                                         [
                                             .. f.Filter!.Concat(ColtFilter(s.Name!))
-                                                .Concat(Shared[s.Name!])
+                                                .Concat(extra)
                                                 .Distinct(),
                                         ],
-                                        _ => [Id(family + s.Name![4..])],
+                                        "mod_barrel"
+                                        or "mod_pistol_grip"
+                                        or "mod_sight_front" when competition =>
+                                        [
+                                            Id(family + s.Name![4..]),
+                                        ],
+                                        // Unknown slots belong to the donor or another mod. Keep their filters.
+                                        _ => f.Filter is null ? [] : [.. f.Filter],
                                     },
                                 }
                             )

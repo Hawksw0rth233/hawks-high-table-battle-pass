@@ -218,6 +218,9 @@ public sealed partial class JohnWick
                 Port(owner, rail, "mod_mount_001"),
                 Port(owner, rail, "mod_mount_002"),
             ];
+            const string urx4 = "5df916dfbb49d91fb446d6b9";
+            ports.Add(Port(owner, urx4, "mod_scope"));
+            ports.Add(Port(owner, urx4, "mod_tactical"));
             if (suffix == "guardbip")
                 ports.Add(Port(owner, heavyGuard, "mod_bipod", false, "bipod"));
             Create(

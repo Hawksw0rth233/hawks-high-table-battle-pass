@@ -68,7 +68,20 @@ public sealed partial class JohnWick
                                 .Properties.Filters!.Select(f =>
                                     f with
                                     {
-                                        Filter = [Id("mk23_" + s.Name![4..])],
+                                        Filter = s.Name switch
+                                        {
+                                            "mod_barrel"
+                                            or "mod_reciever"
+                                            or "mod_magazine"
+                                            or "mod_trigger"
+                                            or "mod_hammer"
+                                            or "mod_catch"
+                                            or "mod_mount_000"
+                                            or "mod_muzzle"
+                                            or "mod_sight_rear"
+                                            or "mod_sight_front" => [Id("mk23_" + s.Name[4..])],
+                                            _ => f.Filter is null ? [] : [.. f.Filter],
+                                        },
                                     }
                                 )
                                 .ToList(),

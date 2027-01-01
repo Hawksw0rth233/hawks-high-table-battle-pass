@@ -188,6 +188,7 @@ public sealed partial class JohnWick
                 caliber + " 30发弹匣",
                 caliber + " 30連マガジン"
             );
+            mag.VisibleAmmoRangesString = "1-30";
             mag.Cartridges = mag.Cartridges!.Select(s =>
                     s with
                     {
@@ -214,6 +215,7 @@ public sealed partial class JohnWick
                 ? Port("main", source, "mod_charge", true, "charge")
                 : Port("main", m4, "mod_charge", true),
         ];
+        const string urx4 = "5df916dfbb49d91fb446d6b9";
         List<Slot> top =
         [
             Port("reciever", upper, "mod_scope"),
@@ -249,12 +251,40 @@ public sealed partial class JohnWick
                 Port(h, rail, "mod_mount_002"),
             ];
             if (!amb)
+            {
                 mounts.Add(Port(h, rail, "mod_sight_front"));
+                if (size == "long")
+                    mounts.Add(Port(h, urx4, "mod_scope"));
+                if (size != "short")
+                {
+                    // Single M-LOK opening on the standard guard, multiple on the long one.
+                    var railSlot = Port(h, rail, "mod_mount_001") with
+                    {
+                        Name = "mod_mount_003",
+                        Id = Id(Key(h) + "/mod_mount_003"),
+                    };
+                    MongoId segment =
+                        size == "long" ? "5b7be47f5acfc400170e2dd2" : "669a6a4a525be1d2d004b8eb";
+                    foreach (var filter in railSlot.Properties!.Filters!)
+                        filter.Filter = [segment];
+                    mounts.Add(railSlot);
+                }
+                else
+                    mounts.Add(
+                        Port(h, "5d123102d7ad1a004e475fe5", "mod_tactical_000") with
+                        {
+                            Name = "mod_tactical",
+                            Id = Id(Key(h) + "/mod_tactical"),
+                        }
+                    );
+            }
             Create(h, rail, en + "handguard", zh + "护木", ja + "ハンドガード", mounts.ToArray());
         }
         if (amb)
         {
             top.Add(Port("reciever", rail, "mod_sight_front"));
+            top.Add(Port("reciever", urx4, "mod_tactical"));
+            top.Add(Port("reciever", "680f47b20407db2e550c4311", "mod_mount_003"));
             Create("muzzle", "57c44dd02459772d2e0ae249", "suppressor", "消音器", "サプレッサー");
             Create(
                 "adapter",
